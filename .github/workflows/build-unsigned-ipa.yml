@@ -1,1 +1,72 @@
 
+name: Build Moblin Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout Moblin
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Prepare Moblin configuration
+        run: |
+          mkdir -p Config
+          cat > Config/User.xcconfig <<'EOF'
+          DEVELOPMENT_TEAM =
+          BASE_PRODUCT_BUNDLE_IDENTIFIER = com.moblin.unsigned
+          CAPABILITIES = free
+          EOF
+
+      - name: Resolve dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Moblin.xcodeproj \
+            -scheme Moblin
+
+      - name: Build unsigned iOS app
+        run: |
+          xcodebuild \
+            -project Moblin.xcodeproj \
+            -scheme Moblin \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/Moblin.app"
+
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Moblin.app not found!"
+            find build -name "*.app" -maxdepth 8
+            exit 1
+          fi
+
+          mkdir -p package/Payload
+          cp -R "$APP_PATH" package/Payload/
+
+          cd package
+          zip -qry ../Moblin-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Moblin-Unsigned-IPA
+          path: Moblin-unsigned.ipa
+          retention-days: 7
